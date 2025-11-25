@@ -39,3 +39,8 @@
 
 > “我负责校园二手交易平台后端的 CI/CD，搭建了一条 GitHub Actions 流水线：代码提交后自动跑测试、构建镜像推到阿里云 ACR，再通过 SSH 部署到 ECS。过程中解决了 Maven Wrapper 缺失、ECS SSH 连接、Docker 拉取超时等问题。现在提交代码两分钟内就能自动上线，也能提前拦截测试失败，效率和质量都有明显提升。”
 
+## Related
+- [[docs/docker_compose_deploy_walkthrough|Docker Compose 运维手册]]
+- [[docs/deployment_troubleshooting|部署与排障总结]]
+- [[docs/docker_k8s_plan|Docker & Kubernetes 学习速成与面试手册]]
+- [[docs/ai_assisted_dev|AI 辅助开发备忘]]

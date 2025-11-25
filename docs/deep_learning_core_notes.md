@@ -329,3 +329,7 @@ q_reshaped = rearrange(q, 'b (head c_per) h w -> b head c_per (h w)',
 ---
 
 > 这份笔记可直接用作复习提纲或代码 review 参考：理解卷积门控 FFN、PixelUnshuffle、`einops.rearrange`、多头注意力以及 Restormer（MDTA + GDFN + 多尺度/渐进式训练）的关键要点，并把门控思想与 GRU 对比，即可串联空间与时序模型的“门控范式”与高效视觉 Transformer 设计。
+## Related
+- [[docs/attention_unet_notes|Attention U-Net 学习笔记]]
+- [[docs/swin_unet_notes|Swin-Unet 学习笔记]]
+- [[docs/vmamba_vss_notes|VSSLayer & VSSBlock 学习笔记]]

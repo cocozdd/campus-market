@@ -150,3 +150,8 @@ auth:user-sessions:{userId} -> Set，存放该用户所有 Token，便于批量�
   - 所有 Key 前缀统一，便于监控、统计、清理。
 
 掌握这些设计原则，有助于在面试中说明“我们不是写完后才想起 Redis，而是在架构阶段就围绕持久层可靠性、缓存一致性和分布式扩展做的规划”。***
+## Related
+- [[docs/java_backend_notes|Java 后端面试速查笔记]]
+- [[docs/redis_full_notes|Redis 技术全景与项目落地指南]]
+- [[docs/kafka_event_reference|Kafka 事件参考手册]]
+- [[docs/docker_compose_deploy_walkthrough|Docker Compose 运维手册]]

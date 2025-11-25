@@ -143,3 +143,7 @@ flowchart TD
 - **实际落地**：在医学图像分割、遥感分类、小目标检测等场景中表现优异，是理解 Mamba/SSM 在视觉领域落地的桥梁。
 
 > 建议后续在文档中补充真实实验曲线或可视化图，如 VSSBlock/SS2D 前后特征图对比，进一步提升材料的可视化可信度。
+## Related
+- [[docs/attention_unet_notes|Attention U-Net 学习笔记]]
+- [[docs/swin_unet_notes|Swin-Unet 学习笔记]]
+- [[docs/deep_learning_core_notes|深度学习核心概念笔记]]

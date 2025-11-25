@@ -1,151 +1,74 @@
-# Swin-Unet 学习笔记：从理论到实践
+# Swin-Unet 核心要点总结与文件笔记
 
-本文基于综述《A comprehensive review of deep learning for medical image segmentation》中对 Swin-Unet 的解读，结合实践经验总结模型背景、理论机制、代码实现、训练策略及后续行动建议，帮助快速形成体系化认知。
-
----
-
-## 1. 模型背景与核心问题
-- **定位**：Swin-Unet 结合 Transformer 的全局建模能力与 U-Net 的对称编码-解码结构，专注医学图像分割。
-- **痛点**：
-  - 传统 CNN（如 U-Net）缺乏长程依赖建模能力，难刻画远距离结构关系。
-  - 纯 ViT 虽具备全局注意力，但计算复杂度高、缺少层级特征。
-- **核心创新**：引入移位窗口（Shifted Window）机制与层次化特征提取，使自注意力计算保持线性复杂度，同时保留 U-Net 的跳跃连接优势。
+本文整理 Swin-Unet 的论文与代码关键点，涵盖架构设计、实验表现、实现细节与定位表，便于系统复习与查阅。
 
 ---
 
-## 2. 关键理论解析
+## 1. 核心要点总结
 
-### 2.1 编码器-解码器范式
-- **编码器**：依次执行 Patch Partition、Linear Embedding 和多个 Swin Transformer Block，下采样路径通常从 `H/4 → H/32`，通道数逐步增加。
-- **解码器**：通过 Patch Expanding 逐级上采样，并与编码器的高分辨率特征做跳跃连接，保留细节。
-- **跳跃连接**：每层编码输出与对应解码层拼接，引导精细结构恢复。
+### 1.1 论文视角
+- **研究目标**：弥补 CNN（如 U-Net）在全局建模上的局限，引入纯 Transformer 架构以增强医学图像中长距离语义与边缘结构的建模能力，从而提升分割精度。
+- **整体架构**：全 Transformer 的 U 型编码-解码结构，无卷积操作。
+  - 编码器：3 次 Patch Merging 下采样，构建 56×56 → 28×28 → 14×14 → 7×7 的层级特征。
+  - 瓶颈：两层 Swin Transformer Block，避免过深导致训练困难。
+  - 解码器：3 层 Patch Expand 上采样，与编码器对称，并通过跳跃连接融合多尺度信息。
+  - 最终上采样：`FinalPatchExpand_X4` 将 56×56 的特征恢复为 224×224 分辨率，输出像素级预测。
+- **关键模块**：
+  - Swin Transformer Block：交替执行窗口注意力（W-MSA）与移位窗口注意力（SW-MSA），兼顾效率与全局感受野。
+  - Patch Merging：编码阶段的 2× 下采样，将 4 个邻域 patch 合并，通道数 C → 2C。
+  - Patch Expand：解码阶段的 2× 上采样，重排特征实现分辨率翻倍，并将通道 2C → C。
+  - 跳跃连接：在 1/4、1/8、1/16 分辨率下融合编码器特征，缓解空间细节丢失。
+- **实验表现**：
+  - 数据集：Synapse（多器官 CT）、ACDC（心脏 MRI）。
+  - 指标：Synapse DSC=79.13%、HD=21.55；ACDC DSC=90.00%，均优于 U-Net、TransUnet 等基线。
+  - 优点：边界分割更精确、无 CNN 常见过分割问题，泛化能力强。
+- **核心贡献**：
+  1. 提出首个纯 Transformer 的 U 型医学分割架构。
+  2. 设计 Patch Expand/FinalPatchExpand，上采样过程完全契合 Transformer 结构。
+  3. 证明跳跃连接在纯 Transformer 分割模型中的有效性。
 
-### 2.2 移位窗口注意力
-- **问题**：标准自注意力复杂度 `O(N^2)`，对高分辨率医学图像不可行。
-- **W-MSA**：将特征划分为 `7×7` 等局部窗口，窗口内计算注意力，将复杂度降至线性。
-- **SW-MSA**：下一层滑动/移位窗口边界，让不同窗口的信息交互。
-- **公式**：`Attention(Q,K,V) = SoftMax(QKᵀ / √d_k + B) V`，其中 `B` 为相对位置编码，保证位置信息对齐。
-
-### 2.3 核心组件
-- **Patch Partition**：将输入图像（如 `224×224×3`）拆分为 `4×4` patch，每个 patch 展平成 48 维向量。
-- **Linear Embedding**：线性投影至嵌入维度 `C`（常用 96）。
-- **Patch Merging**：编码阶段的下采样，拼接后用线性层实现分辨率减半、通道翻倍。
-- **Patch Expanding**：解码阶段的上采样，通过通道重组恢复分辨率。
-
----
-
-## 3. 代码实现指南
-
-### 3.1 关键模块
-```python
-import torch
-import torch.nn as nn
-from timm.models.layers import DropPath
-
-class SwinTransformerBlock(nn.Module):
-    def __init__(self, dim, num_heads, window_size=7, shift_size=0):
-        super().__init__()
-        self.window_size = window_size
-        self.shift_size = shift_size
-        self.norm1 = nn.LayerNorm(dim)
-        self.attn = WindowAttention(dim, num_heads, window_size)
-        self.norm2 = nn.LayerNorm(dim)
-        self.mlp = nn.Sequential(
-            nn.Linear(dim, 4 * dim),
-            nn.GELU(),
-            nn.Linear(4 * dim, dim)
-        )
-
-    def forward(self, x):
-        if self.shift_size > 0:
-            x = torch.roll(x, shifts=(-self.shift_size, -self.shift_size), dims=(1, 2))
-        shortcut = x
-        x = self.norm1(x)
-        x = self.attn(x)
-        x = shortcut + x
-        x = x + self.mlp(self.norm2(x))
-        return x
-```
-- `WindowAttention` 负责窗口自注意力；`shift_size` 控制是否执行 SW-MSA。
-
-### 3.2 模型集成与硬件适配
-- **预训练**：可直接加载官方仓库（如 `HuCaoFighting/Swin-Unet`）的 ImageNet 预训练权重，加速收敛。
-- **显存策略**（如 RTX 2070s）：
-  - 将输入由 `512×512` 调整为 `128×128` 或 `224×224`。
-  - 批次大小 `2-4`，必要时用梯度累积模拟大 batch。
-  - 启用 AMP（Automatic Mixed Precision）以降低显存占用。
+### 1.2 代码实现视角
+- **文件结构**：
+  - `vision_transformer.py`：封装 `SwinUnet` 主类，负责输入适配、预训练权重加载、对外接口。
+  - `swin_transformer_unet_skip_expand_decoder_sys.py`：实现所有核心子模块与 `SwinTransformerSys` 主体。
+- **类之间关系**：
+  - `SwinUnet` 调用 `SwinTransformerSys` 完成端到端前向。
+  - `SwinTransformerSys` 映射论文的编码-解码-跳连整体。
+  - 关键子模块：`PatchEmbed`、`SwinTransformerBlock`、`PatchMerging`、`PatchExpand`、`FinalPatchExpand_X4`。
+- **前向流程**：
+  1. 输入 224×224 图像（单通道会扩展成 3 通道）。
+  2. `PatchEmbed` → 56×56×96 特征。
+  3. 编码器（下采样 + 保存跳连特征）。
+  4. 瓶颈 Swin Transformer Block。
+  5. 解码器（上采样 + 对应跳连融合）。
+  6. `FinalPatchExpand_X4` 将特征恢复至原分辨率。
+  7. 1×1 卷积输出最终分割结果。
+- **使用要点**：
+  - **环境要求**：Python 3.6+、PyTorch 1.7.0+，依赖 `einops`、`timm`。
+  - **数据准备**：按 Synapse/ACDC 标准格式组织，提供像素级掩码；常用翻转、旋转等增强。
+  - **预训练权重**：加载 ImageNet 预训练的 Swin Transformer 权重（官方 GitHub 提供）。
+  - **关键参数**：默认输入 224×224（384×384 精度更高但显存开销大）；模型规模通常选 Tiny 以平衡速度与效果；`zero_head`、`vis` 控制输出行为。
 
 ---
 
-## 4. 训练与调试实践
+## 2. 文件笔记（结构化查阅表）
 
-### 4.1 数据准备与增强
-- **数据集**：推荐从 ISIC2018 等中小规模数据集着手。
-- **增强策略**：使用 Albumentations 进行 Resize、翻转、归一化等操作。
-```python
-import albumentations as A
-transform = A.Compose([
-    A.Resize(224, 224),
-    A.HorizontalFlip(p=0.5),
-    A.Normalize(mean=(0.485, 0.456, 0.406),
-                std=(0.229, 0.224, 0.225))
-])
-```
-
-### 4.2 损失函数与优化
-- **Dice + BCE 组合**：缓解类别不平衡。
-```python
-class DiceBCELoss(nn.Module):
-    def forward(self, pred, target):
-        dice = 1 - (2 * (pred * target).sum() + 1e-6) / (pred.sum() + target.sum() + 1e-6)
-        bce = nn.BCEWithLogitsLoss()(pred, target)
-        return dice + bce
-```
-- **梯度累积**：分摊显存压力。
-```python
-optimizer.zero_grad()
-for i, (inputs, labels) in enumerate(loader):
-    outputs = model(inputs)
-    loss = criterion(outputs, labels) / 4
-    loss.backward()
-    if (i + 1) % 4 == 0:
-        optimizer.step()
-        optimizer.zero_grad()
-```
-
-### 4.3 评估与可视化
-- **指标**：Dice、IoU。
-```python
-def dice_score(pred, target):
-    pred = (pred > 0.5).float()
-    intersection = (pred * target).sum()
-    return (2 * intersection) / (pred.sum() + target.sum() + 1e-6)
-```
-- **注意力热力图**：提取 Swin Transformer Block 的注意力权重，验证模型聚焦区域。
+| 模块名称 | 论文对应部分 | 代码文件与类 | 核心功能 | 关键参数 / 配置 |
+| --- | --- | --- | --- | --- |
+| 整体架构 | 图 1、3.1 节 | `swin_transformer_unet_skip_expand_decoder_sys.py` → `SwinTransformerSys` | 组合编码/解码/跳连/最终上采样 | `img_size=224`、`num_classes`（分割类别）、`depths=[2,2,2,2]` |
+| 图像→Patch 嵌入 | 3.1 节 | 同文件 → `PatchEmbed` | 将图像划分为 4×4 Patch 并线性映射 | `patch_size=4`、`embed_dim=96`、`in_chans=3` |
+| 核心注意力块 | 3.2 节、图 2 | 同文件 → `SwinTransformerBlock` | 交替执行 W-MSA / SW-MSA 提取层级特征 | `window_size=7`、`num_heads` 逐层递增（3→6→12） |
+| 编码器下采样 | 3.3 节 | 同文件 → `PatchMerging` | 将 4 个 patch 合并为 1 个，分辨率减半 C→2C | 输入边长需为偶数 |
+| 解码器 2× 上采样 | 3.5 节 | 同文件 → `PatchExpand` | 特征重排实现 2× 上采样，通道 2C→C | `dim_scale=2` |
+| 最终 4× 上采样 | 3.5 节 | 同文件 → `FinalPatchExpand_X4` | 将 56×56 的特征恢复至 224×224 | `dim_scale=4` |
+| 跳跃连接 | 3.6 节 | 同文件 → `SwinTransformerSys.forward_up_features` | 融合 1/4、1/8、1/16 尺度的编码器特征 | 三个尺度与解码层对齐 |
+| 主类封装 | 整体 | `vision_transformer.py` → `SwinUnet` | 处理输入适配、权重加载、输出接口 | `zero_head=False`、`vis=False` |
+| 权重加载 | 4.2 节 | `vision_transformer.py` → `SwinUnet.load_from` | 从预训练权重恢复 Swin 模块参数 | `pretrained_path` 指向 checkpoints |
 
 ---
 
-## 5. 挑战与进阶思考
-
-- **显存不足**：启用梯度检查点（Gradient Checkpointing）或进一步降低窗口/层数。
-- **训练较慢**：结合 AMP、分布式训练（DDP）或更高效的数据管线。
-- **模型对比**：
-  - VS CNN-Based：Swin-Unet 通过移位窗口实现全局依赖捕获，优于纯卷积的局部感受野。
-  - VS 纯 ViT：层次结构与滑动窗口保持线性复杂度，更适于高分辨率输入。
-- **未来方向**：为后续研究状态空间模型（如 Mamba）做铺垫，探索更高效的长序列建模。
-
----
-
-## 6. 关键收获与行动清单
-
-- **理论掌握**：搞清楚移位窗口和层次结构如何协同解决长程依赖问题。
-- **代码能力**：能独立实现 Swin Transformer Block，并将其嵌入 U-Net 架构。
-- **实践技能**：熟悉数据增强、损失设计、显存优化、可视化调试。
-
-### 下一步行动
-1. 克隆官方实现并跑通 Demo。
-2. 在 ISIC2018 等数据集上训练，目标 Dice > 0.85。
-3. 可视化注意力图，分析模型决策过程。
-4. 调整窗口大小、学习率等超参，观察性能变化趋势。
-
-通过上述学习路径，可全面把握 Swin-Unet 的理论、实现与实战技巧，为后续深入 Transformer 系列医学分割模型打下坚实基础。
+通过上述总结，可快速回顾 Swin-Unet 的研究动机、架构细节、代码结构与实践要点，并借助查阅表定位到具体实现模块。需要深入调优或二次开发时，可据此逐层定位并扩展。***
+## Related
+- [[docs/attention_unet_notes|Attention U-Net 学习笔记]]
+- [[docs/vmamba_vss_notes|VSSLayer & VSSBlock 学习笔记]]
+- [[docs/deep_learning_core_notes|深度学习核心概念笔记]]

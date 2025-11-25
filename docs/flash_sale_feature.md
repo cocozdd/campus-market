@@ -58,3 +58,7 @@ CREATE TABLE IF NOT EXISTS flash_sale_order (
    - 创建 `flash_sale_order` 记录（状态 `PREPARING`），供后续扩展异步下单等逻辑。  
 
 后续可以继续完善：异步写正式订单、补偿任务、失败回滚、热点商品互斥锁、压测与限流等。***
+## Related
+- [[docs/java_backend_notes|Java 后端面试速查笔记]]
+- [[docs/redis_full_notes|Redis 技术全景与项目落地指南]]
+- [[docs/mysql_notes|MySQL 实战落地要点]]

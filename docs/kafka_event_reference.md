@@ -1,27 +1,27 @@
-﻿YU# Kafka 浜嬩欢鍙傝€冩墜鍐?
+# Kafka 事件参考手册
 
-## 1. 鏂囨。鑼冨洿
+## 1. 文档范围
 
-鏈墜鍐屾⒊鐞?Campus Market 椤圭洰涓?Kafka 鐨勪娇鐢ㄦ儏鍐碉紝娑电洊锛?
+本手册梳理 Campus Market 项目中 Kafka 的使用情况，涵盖：
 
-- 宸蹭娇鐢ㄧ殑 Topic銆佷簨浠舵ā鍨嬩笌鑱岃矗鍒掑垎锛?
-- 鐢熶骇鑰呫€佹秷璐硅€呯殑瀹炵幇瑕佺偣锛?
-- 鎵嬪姩/鑷姩鍖栭獙璇佹楠わ紱
-- 鐩戞帶銆佹帓闅滃強鍚庣画瑙勫垝銆?
+- 已使用的 Topic、事件模型与职责划分；
+- 生产者、消费者的实现要点；
+- 手动/自动化验证步骤；
+- 监控、排障及后续规划。
 
-鏂囨。涓?UTF-8 缂栫爜锛屽彲鍦?VS Code / Typora / Obsidian 绛夌紪杈戝櫒涓煡鐪嬨€?
+文档为 UTF-8 编码，可在 VS Code / Typora / Obsidian 等编辑器中查看。
 
-## 2. Topic 娓呭崟
+## 2. Topic 清单
 
-| Topic            | 鍒嗗尯 | 淇濈暀绛栫暐 | 鐢熶骇鑰咃紙褰撳墠瀹炵幇锛?                                    | 娑堣垂鑰咃紙褰撳墠瀹炵幇锛?                                  | 涓昏鐢ㄩ€?                              |
+| Topic            | 分区 | 保留策略 | 生产者（当前实现）                                     | 消费者（当前实现）                                   | 主要用途                               |
 |------------------|------|----------|--------------------------------------------------------|------------------------------------------------------|----------------------------------------|
-| `order-events`   | 3    | 榛樿     | `OrderService`銆乣KafkaDiagnosticsService`              | `OrderEventListener`                                 | 璁㈠崟鐢熷懡鍛ㄦ湡鍙樻洿銆佽瘖鏂啋鐑熼獙璇?        |
-| `goods-events`   | 3    | 榛樿     | `GoodsServiceImpl`锛堝垱寤?鏇存柊/鍒犻櫎/瀹℃牳/娴忚绛夋搷浣滐級   | `GoodsEventListener` + `GoodsEventProcessor`         | 鍟嗗搧琛屼负閲囬泦銆佺紦瀛樺埛鏂般€佺儹姒滄洿鏂?      |
-| `chat-events`    | 3    | 榛樿     | `ChatMessageServiceImpl`锛堟秷鎭叆搴撳悗瑙﹀彂锛?            | `ChatEventListener` + `ChatEventProcessor`           | 鑱婂ぉ娑堟伅鎺ㄩ€併€佸璁°€佹秷鎭鏁?          |
+| `order-events`   | 3    | 默认     | `OrderService`、`KafkaDiagnosticsService`              | `OrderEventListener`                                 | 订单生命周期变更、诊断冒烟验证         |
+| `goods-events`   | 3    | 默认     | `GoodsServiceImpl`（创建/更新/删除/审核/浏览等操作）   | `GoodsEventListener` + `GoodsEventProcessor`         | 商品行为采集、缓存刷新、热榜更新       |
+| `chat-events`    | 3    | 默认     | `ChatMessageServiceImpl`（消息入库后触发）             | `ChatEventListener` + `ChatMetricsService`           | 聊天消息推送、审计、消息计数           |
 
-> 鎵€鏈?Topic 鍦?`KafkaTopicConfig`锛坄backend/src/main/java/com/campusmarket/config/KafkaTopicConfig.java`锛変腑鑷姩澹版槑锛屽彲瑙嗛渶瑕佽皟鏁村垎鍖烘暟銆佷繚鐣欑瓥鐣ョ瓑閰嶇疆銆?
+> 所有 Topic 在 `KafkaTopicConfig`（`backend/src/main/java/com/campusmarket/config/KafkaTopicConfig.java`）中自动声明，可视需要调整分区数、保留策略等配置。
 
-## 3. 浜嬩欢缁撴瀯
+## 3. 事件结构
 
 ### 3.1 `OrderEvent`
 
@@ -33,14 +33,14 @@
   "buyerId": 24680,
   "currentStatus": "CREATED | PAID | SHIPPED | COMPLETED | TEST",
   "previousStatus": "CREATED | PAID | ... | null",
-  "note": "鍙€夌殑涓氬姟鎴栬瘖鏂鏄?,
+  "note": "可选的业务或诊断说明",
   "eventTime": "2024-01-30T12:34:56.789"
 }
 ```
 
-- **娑堟伅 key**锛氫娇鐢?`orderId`锛堣瘖鏂簨浠舵棤璁㈠崟鍙锋椂閫€鍖栦负 `diag-<UUID>`锛夈€?
-- **Schema 婕旇繘**锛氭柊澧炲瓧娈典繚鎸佸彲閫夛紝閬垮厤鍒犻櫎/閲嶅懡鍚嶅凡瀛樺湪瀛楁銆?
-- **鏍￠獙**锛氱敓浜ц€呭湪鍙戦€佸墠瀹屾垚棰嗗煙鏍￠獙锛涙秷璐硅€呭鍙┖瀛楁鍋氬ソ瀹归敊銆?
+- **消息 key**：使用 `orderId`（诊断事件无订单号时退化为 `diag-<UUID>`）。
+- **Schema 演进**：新增字段保持可选，避免删除/重命名已存在字段。
+- **校验**：生产者在发送前完成领域校验；消费者对可空字段做好容错。
 
 ### 3.2 `GoodsEvent`
 
@@ -57,17 +57,12 @@
 }
 ```
 
-- **娑堟伅 key**锛氫娇鐢?`goodsId`锛屼繚璇佸悓涓€鍟嗗搧浜嬩欢钀藉湪鍚屼竴鍒嗗尯銆?
-- **actorId**锛氭爣璇嗚Е鍙戞搷浣滅殑鐢ㄦ埛锛堝崠瀹?绠＄悊鍛?娴忚鑰咃級锛屾祻瑙堜簨浠跺彲鑳戒负绌恒€?
-- **currentStatus / quantity**锛氭彁渚涚儹搴︽銆佹悳绱€佽繍钀ョ粺璁℃墍闇€涓婁笅鏂囥€?
-- **note**锛氱敤浜庢棩蹇椾笌 BI 瑙ｈ銆?
+- **消息 key**：使用 `goodsId`，保证同一商品事件落在同一分区。
+- **actorId**：标识触发操作的用户（卖家/管理员/浏览者），浏览事件可能为空。
+- **currentStatus / quantity**：提供热度榜、搜索、运营统计所需上下文。
+- **note**：用于日志与 BI 解读。
 
 ### 3.3 `ChatEvent`
-### 3.4 Schema 瀛樺偍
-
-- JSON Schema 鏂囦欢浣嶄簬 `backend/src/main/resources/schemas/`锛屽垎鍒鐩栬鍗曘€佸晢鍝併€佽亰澶╀簨浠躲€?
-- CI 鐨?`./mvnw test` 浼氳繍琛?`SchemaTest` 鐢ㄤ緥锛岃嫢缁撴瀯琚牬鍧忎細绔嬪嵆澶辫触銆?
-
 
 ```json
 {
@@ -81,52 +76,52 @@
 }
 ```
 
-- **娑堟伅 key**锛氫娇鐢?`messageId` 纭繚骞傜瓑澶勭悊銆?
-- **contentPreview**锛氭彁渚涙秷鎭憳瑕侊紝鏂逛究 Push銆佸璁℃垨 BI 寮曠敤銆?
+- **消息 key**：使用 `messageId` 确保幂等处理。
+- **contentPreview**：提供消息摘要，方便 Push、审计或 BI 引用。
 
-## 4. 鐢熶骇鑰呮敞鎰忎簨椤?
+## 4. 生产者注意事项
 
-1. **缁熶竴灏佽**锛氳鍗曠浉鍏充簨浠堕€氳繃 `OrderEventPublisher`銆乣KafkaDiagnosticsService` 鍙戦€侊紝淇濇寔涓€鑷寸殑鍙戝竷妯℃澘銆?
-2. **鍟嗗搧浜嬩欢鍏ㄩ潰瑕嗙洊**锛歚GoodsServiceImpl` 鍦ㄥ垱寤恒€佹洿鏂般€佸垹闄ゃ€佸鏍搞€佸簱瀛樺彉鍔ㄣ€佹祻瑙堢瓑鑺傜偣璋冪敤 `GoodsEventPublisher`锛屼繚璇佷簨浠朵笌鏁版嵁搴撳啓鎿嶄綔鍚屼簨鍔℃彁浜ゃ€?
-3. **鑱婂ぉ浜嬩欢閾捐矾**锛歚ChatMessageServiceImpl` 淇濆瓨娑堟伅鍚庣珛鍗宠皟鐢?`ChatEventPublisher`锛岃Е鍙?`CHAT_MESSAGE_CREATED` 浜嬩欢锛屼緵鎺ㄩ€佸拰瀹¤浣跨敤銆?
-4. **閬垮厤闃诲**锛氱敓浜ц€呯姝㈢洿鎺?`CompletableFuture#join()`锛涜嫢闇€鍚屾纭锛岄渶璁剧疆瓒呮椂锛堣瘖鏂帴鍙ｇず渚嬶細5 绉掞級銆?
-5. **鏃ュ織杩借釜**锛氬彂甯冪粨鏋滀互 `INFO`/`WARN` 璁板綍锛屽苟闄勫甫涓氬姟鏍囪瘑锛屼究浜庤法鏈嶅姟鎺掓煡銆?
+1. **统一封装**：订单相关事件通过 `OrderEventPublisher`、`KafkaDiagnosticsService` 发送，保持一致的发布模板。
+2. **商品事件全面覆盖**：`GoodsServiceImpl` 在创建、更新、删除、审核、库存变动、浏览等节点调用 `GoodsEventPublisher`，保证事件与数据库写操作同事务提交。
+3. **聊天事件链路**：`ChatMessageServiceImpl` 保存消息后立即调用 `ChatEventPublisher`，触发 `CHAT_MESSAGE_CREATED` 事件，供推送和审计使用。
+4. **避免阻塞**：生产者禁止直接 `CompletableFuture#join()`；若需同步确认，需设置超时（诊断接口示例：5 秒）。
+5. **日志追踪**：发布结果以 `INFO`/`WARN` 记录，并附带业务标识，便于跨服务排查。
 
-### 璇婃柇鎺ュ彛
+### 诊断接口
 
-- `POST /api/diagnostics/kafka/order-events`锛氬彂閫?`TEST_EVENT`锛屽唴缃?5 绉掕秴鏃躲€?
-- 鍓嶇寮€鍙戞ā寮忥紙`npm run dev`锛夐椤垫彁渚涒€淜afka 蹇€熸祴璇曗€濆崱鐗囷紝鍙洿鎺ヨ皟璇ユ帴鍙ｃ€?
+- `POST /api/diagnostics/kafka/order-events`：发送 `TEST_EVENT`，内置 5 秒超时。
+- 前端开发模式（`npm run dev`）首页提供“Kafka 快速测试”卡片，可直接调该接口。
 
-## 5. 娑堣垂鑰呮敞鎰忎簨椤?
+## 5. 消费者注意事项
 
-### 5.1 閫氱敤閰嶇疆
+### 5.1 通用配置
 
-- `KafkaListenerConfig` 注册 `DefaultErrorHandler(FixedBackOff(1s, 2))`，失败两次后会把消息投递到 `<topic>.DLT`（已预创建 `goods-events.DLT`），同时记录 `WARN` 日志。
-- 娑堣垂鑰呴渶淇濇寔骞傜瓑鎬э紙鍙€氳繃 Redis Set銆佹暟鎹簱鍞竴閿€佷笟鍔′富閿瓑瀹炵幇锛夈€?
-- 濡傞渶杩涗竴姝ュ鐏撅紝鍙帴鍏?Retry Topic銆佹淇￠槦鍒楃瓑鏈哄埗銆?
+- `KafkaListenerConfig` 注册了 `DefaultErrorHandler(FixedBackOff(1s, 2))`，失败时重试两次并记录 WARN。
+- 消费者需保持幂等性（可通过 Redis Set、数据库唯一键、业务主键等实现）。
+- 如需进一步容灾，可接入 Retry Topic、死信队列等机制。
 
-### 5.2 璁㈠崟浜嬩欢鐩戝惉鍣?
+### 5.2 订单事件监听器
 
-- `OrderEventListener` 鎵撳嵃 `type/orderId/status/note`锛屼究浜庨€氱煡銆佺紦瀛樺埛鏂般€佺粺璁＄瓑涓嬫父娑堣垂銆?
+- `OrderEventListener` 打印 `type/orderId/status/note`，便于通知、缓存刷新、统计等下游消费。
 
-### 5.3 鍟嗗搧浜嬩欢鐩戝惉鍣?
+### 5.3 商品事件监听器
 
-- `GoodsEventListener` 缁撳悎 `GoodsEventProcessor` 寮傛澶勭悊锛?
-  - `GOODS_VIEWED`锛氫氦鐢?`GoodsEventProcessor` 璋冪敤 `GoodsMetricsService.recordView`锛?
-  - `GOODS_DELETED`锛氱Щ闄ゅ搴旂儹搴?璁℃暟鏁版嵁锛?
-  - 鍏朵粬鍙樻洿锛堝垱寤恒€佹洿鏂般€佸鏍搞€佸敭缃勭瓑锛夛細瑙﹀彂 `HotGoodsService.evictHotCache()`銆?
-- 鐩戝惉鍣ㄤ娇鐢ㄧ嫭绔?groupId锛坄${spring.kafka.consumer.group-id}-goods`锛夛紝渚夸簬姘村钩鎵╁睍銆?
+- `GoodsEventListener` 结合 `GoodsEventProcessor` 异步处理：
+  - `GOODS_VIEWED`：交由 `GoodsEventProcessor` 调用 `GoodsMetricsService.recordView`；
+  - `GOODS_DELETED`：移除对应热度/计数数据；
+  - 其他变更（创建、更新、审核、售罄等）：触发 `HotGoodsService.evictHotCache()`。
+- 监听器使用独立 groupId（`${spring.kafka.consumer.group-id}-goods`），便于水平扩展。
 
-### 5.4 鑱婂ぉ浜嬩欢鐩戝惉鍣?
+### 5.4 聊天事件监听器
 
-- `ChatEventListener` 搭配 `ChatEventProcessor`，消费 `CHAT_MESSAGE_CREATED` 时会调用 `ChatMetricsService` 计数，并通过 `ChatCacheService` 更新未读缓存（具备消息 ID 幂等校验）。
-- 鐩戝惉鍣ㄤ娇鐢?`${spring.kafka.consumer.group-id}-chat`锛屼究浜庡拰璁㈠崟銆佸晢鍝佺洃鍚嫭绔嬫墿瀹广€?
+- `ChatEventListener` 搭配 `ChatMetricsService`，在消费 `CHAT_MESSAGE_CREATED` 时将消息计数写入 Redis（发送数/接收数）。
+- 监听器使用 `${spring.kafka.consumer.group-id}-chat`，便于和订单、商品监听独立扩容。
 
-## 6. 楠岃瘉鎵嬪唽
+## 6. 验证手册
 
-鎸夐噸瑕佹€ч『搴忔墽琛屼互涓嬮獙璇侊細
+按重要性顺序执行以下验证：
 
-1. **CLI 鍐掔儫**
+1. **CLI 冒烟**
    ```powershell
    "smoke-test" | docker exec -i campus-kafka /opt/kafka/bin/kafka-console-producer.sh `
      --bootstrap-server localhost:9092 --topic order-events
@@ -134,29 +129,29 @@
    docker exec campus-kafka /opt/kafka/bin/kafka-console-consumer.sh `
      --bootstrap-server localhost:9092 --topic order-events --from-beginning --timeout-ms 5000
    ```
-2. **鍚庣璇婃柇鎺ュ彛**
+2. **后端诊断接口**
    ```powershell
    Invoke-RestMethod -Method Post -Uri http://localhost:8080/api/diagnostics/kafka/order-events `
      -Body '{"message":"Hello Kafka","orderId":9001}' -ContentType 'application/json'
    ```
-   鈫?鏈熸湜 HTTP 200锛屾棩蹇楄緭鍑?`Kafka diagnostics event published`銆?
-3. **鍓嶇娴嬭瘯闈㈡澘**
-   - 杩愯 `npm run dev`锛岃闂?`http://localhost:5173`锛屼娇鐢ㄢ€淜afka 蹇€熸祴璇曗€濆崱鐗囨彁浜ゆ秷鎭紝纭鐣岄潰鍥炴樉鍙婂悗鍙版棩蹇椼€?
-4. **娑堣垂缁?Lag**
+   → 期望 HTTP 200，日志输出 `Kafka diagnostics event published`。
+3. **前端测试面板**
+   - 运行 `npm run dev`，访问 `http://localhost:5173`，使用“Kafka 快速测试”卡片提交消息，确认界面回显及后台日志。
+4. **消费组 Lag**
    ```powershell
    docker exec campus-kafka /opt/kafka/bin/kafka-consumer-groups.sh `
      --bootstrap-server localhost:9092 --describe --group quick-check
    ```
-5. **寮傚父娑堟伅鍥炴斁锛堣鍗曪級**
+5. **异常消息回放（订单）**
    ```powershell
    docker exec -i campus-kafka /opt/kafka/bin/kafka-console-producer.sh `
      --bootstrap-server localhost:9092 --topic order-events <<< "invalid"
    ```
-   鈫?妫€鏌?`DefaultErrorHandler` 鏄惁鎵撳嵃閲嶈瘯鍛婅銆?
-6. **鍟嗗搧浜嬩欢楠岃瘉**
-   - 娴忚锛歚POST /api/goods/{id}/view`锛堢‘淇濆凡瀹℃牳閫氳繃锛夛紝纭 `GoodsEventListener` 鏃ュ織鍑虹幇 `GOODS_VIEWED` 涓?Redis 璁℃暟澧炲姞銆?
-   - 鍒涘缓/鏇存柊/瀹℃牳锛氭搷浣滃晢鍝佸悗锛岀‘璁ゆ棩蹇楀寘鍚搴斾簨浠讹紝鐑缂撳瓨琚埛鏂般€?
-7. **鑱婂ぉ浜嬩欢楠岃瘉**
+   → 检查 `DefaultErrorHandler` 是否打印重试告警。
+6. **商品事件验证**
+   - 浏览：`POST /api/goods/{id}/view`（确保已审核通过），确认 `GoodsEventListener` 日志出现 `GOODS_VIEWED` 且 Redis 计数增加。
+   - 创建/更新/审核：操作商品后，确认日志包含对应事件，热榜缓存被刷新。
+7. **聊天事件验证**
    ```powershell
    Invoke-RestMethod -Method Post `
      -Uri http://localhost:8080/api/chat/messages `
@@ -164,63 +159,53 @@
      -Body '{"receiverId":2,"content":"ping","messageType":"TEXT"}' `
      -ContentType 'application/json'
    ```
-   - 检查 `ChatEventListener` 日志、Redis 指标（`chat:metrics:*`）以及未读缓存键 `chat:unread:{receiver}`。
-8. **Topic 鍒楄〃纭**
+   → 检查 `ChatEventListener` 日志及 Redis 计数（`chat:metrics:sent` / `chat:metrics:received`）。
+8. **Topic 列表确认**
    ```powershell
    docker exec campus-kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list
    ```
-   鈫?搴斿垪鍑?`order-events`銆乣goods-events`銆乣chat-events`銆?
+   → 应列出 `order-events`、`goods-events`、`chat-events`。
 
 
-### 鑷姩鍖栨祴璇?
+### 自动化测试
 
-- 渚濊禆 Docker 鐜锛圱estcontainers 浼氳嚜鍔ㄦ媺璧峰鍣級銆?
-- 杩愯 `./mvnw test` 鍙墽琛?order/goods/chat 浜嬩欢鐨勯泦鎴愭祴璇曘€?
+- 依赖 Docker 环境（Testcontainers 会自动拉起容器）。
+- 运行 `./mvnw test` 可执行 order/goods/chat 事件的集成测试。
 
-## 7. 鐩戞帶涓庡憡璀?
+## 7. 监控与告警
 
-### 7.1 Prometheus / Grafana 涓€閿惎鍔?
+- **Lag / 吞吐**：结合 Prometheus + Kafka JMX Exporter 采集指标，设置 Lag 阈值告警。
+- **应用指标**：开启 Spring Boot Actuator（`/actuator/prometheus`），关注发布成功/失败次数、消费耗时。
+- **日志中心**：对接 ELK/EFK，重点关注 `GoodsEventProcessor`、`ChatEventListener`、`KafkaDiagnosticsService` 的 WARN/ERROR。
+- **可用性检查**：可通过定时任务自动调用诊断接口或推送测试消息，提前发现 Broker/监听器异常。
 
-- 鍦?`monitoring/` 鐩綍鎵ц `docker-compose up -d`锛屼細鎷夎捣 Prometheus (9090) 涓?Grafana (3000)銆?
-- Prometheus 宸查厤缃姄鍙?`host.docker.internal:8080/actuator/prometheus`锛岀‘淇濆悗绔湇鍔″凡鍚姩骞跺厑璁歌闂€?
-Grafana 榛樿璐﹀彿瀵嗙爜涓?`admin / YULIN011210`锛岄娆＄櫥褰曞悗鍙湪鏁版嵁婧愪腑鐪嬪埌宸插噯澶囩殑 Prometheus锛堝闇€鑷缓锛屽彲鎵嬪姩娣诲姞 `http://prometheus:9090`锛夈€?
-- 鍦?Grafana 鍒涘缓 Dashboard 鏃讹紝鍙洿鎺ユ悳绱?`kafka_`銆乣jvm_` 鎸囨爣锛屾垨瀵煎叆瀹樻柟 Spring/Kafka 妯℃澘杩涜灞曠ず銆?
+## 8. 排障速查
 
-### 7.2 鎸囨爣璇存槑
-
-
-
-- **Lag / 鍚炲悙**锛氱粨鍚?Prometheus + Kafka JMX Exporter 閲囬泦鎸囨爣锛岃缃?Lag 闃堝€煎憡璀︺€?
-- **Actuator / Prometheus**锛氬簲鐢ㄥ紑鍚簡 `spring-boot-starter-actuator` 涓?`micrometer-registry-prometheus`锛屽彲鍦?`/actuator/prometheus` 鏆撮湶鎸囨爣锛孏rafana 鍙洿鎺ユ姄鍙栥€?
-- **搴旂敤鎸囨爣**锛氬紑鍚?Spring Boot Actuator锛坄/actuator/prometheus`锛夛紝鍏虫敞鍙戝竷鎴愬姛/澶辫触娆℃暟銆佹秷璐硅€楁椂銆?
-- **鏃ュ織涓績**锛氬鎺?ELK/EFK锛岄噸鐐瑰叧娉?`GoodsEventProcessor`銆乣ChatEventListener`銆乣KafkaDiagnosticsService` 鐨?WARN/ERROR銆?
-- **鍙敤鎬ф鏌?*锛氬彲閫氳繃瀹氭椂浠诲姟鑷姩璋冪敤璇婃柇鎺ュ彛鎴栨帹閫佹祴璇曟秷鎭紝鎻愬墠鍙戠幇 Broker/鐩戝惉鍣ㄥ紓甯搞€?
-
-## 8. 鎺掗殰閫熸煡
-
-| 鐜拌薄                           | 鍙兘鍘熷洜                     | 澶勭悊寤鸿                                                                 |
+| 现象                           | 可能原因                     | 处理建议                                                                 |
 |--------------------------------|------------------------------|--------------------------------------------------------------------------|
-| `UNKNOWN_TOPIC_OR_PARTITION`   | Topic 鏈垱寤烘垨 Broker 閲嶅惎   | 鍙傜収 `SETUP_GUIDE` 鎵嬪姩鍒涘缓锛涘繀瑕佹椂寮€鍚嚜鍔ㄥ缓 Topic 鎴栬皟鏁村惎鍔ㄩ『搴?       |
-| 璇婃柇鎺ュ彛瓒呮椂锛? 绉掞級           | Kafka Broker 涓嶅彲杈?         | 妫€鏌?Docker 瀹瑰櫒鐘舵€併€佺綉缁滆繛閫氬強 9092 绔彛鏄犲皠                           |
-| 娑堣垂绔棤鏃ュ織/闃诲              | 鍙嶅簭鍒楀寲寮傚父鎴栫洃鍚櫒寮傚父閫€鍑?| 鏌ョ湅鏃ュ織锛岃皟鏁?Schema/Trusted Packages锛屽繀瑕佹椂寮曞叆姝讳俊闃熷垪               |
-| Lag 鎸佺画澧為暱                   | 娑堣垂鑰呭紓甯告垨澶勭悊杩囨參         | 澧炲姞瀹炰緥銆佷紭鍖栨秷璐归€昏緫銆佹鏌?Offset 鎻愪氦绛栫暐                             |
-| `goods-events` 鏈Е鍙?         | 鏈嶅姟鏈皟鐢ㄥ彂甯冨櫒鎴栦簨鍔″洖婊?  | 瀵圭収 `GoodsServiceImpl` 瀵瑰簲浠ｇ爜涓庢暟鎹簱鎿嶄綔璁板綍锛岀‘淇濅簨鍔℃垚鍔熸彁浜?      |
-| `chat-events` 鏈Е鍙?          | 娑堟伅淇濆瓨澶辫触鎴栧彂甯冨櫒寮傚父     | 鏌ョ湅 `ChatMessageServiceImpl` 鏃ュ織锛岀‘璁ゆ秷鎭啓鍏ュ強浜嬩欢鍙戝竷鎴愬姛           |
-| Redis 璁℃暟鏃犲彉鍖?              | Redis 涓嶅彲鐢ㄦ垨鏉冮檺涓嶈冻       | 妫€鏌?`StringRedisTemplate` 渚濊禆锛岀‘璁?Redis 鏈嶅姟銆佽璇併€佺綉缁滈厤缃?        |
-| 401/403                        | JWT 杩囨湡/缂哄け                | 閲嶆柊鐧诲綍鑾峰彇 Token锛屽苟纭璇锋眰澶?`Authorization` 璁剧疆姝ｇ‘                |
+| `UNKNOWN_TOPIC_OR_PARTITION`   | Topic 未创建或 Broker 重启   | 参照 `SETUP_GUIDE` 手动创建；必要时开启自动建 Topic 或调整启动顺序        |
+| 诊断接口超时（5 秒）           | Kafka Broker 不可达          | 检查 Docker 容器状态、网络连通及 9092 端口映射                           |
+| 消费端无日志/阻塞              | 反序列化异常或监听器异常退出 | 查看日志，调整 Schema/Trusted Packages，必要时引入死信队列               |
+| Lag 持续增长                   | 消费者异常或处理过慢         | 增加实例、优化消费逻辑、检查 Offset 提交策略                             |
+| `goods-events` 未触发          | 服务未调用发布器或事务回滚   | 对照 `GoodsServiceImpl` 对应代码与数据库操作记录，确保事务成功提交       |
+| `chat-events` 未触发           | 消息保存失败或发布器异常     | 查看 `ChatMessageServiceImpl` 日志，确认消息写入及事件发布成功           |
+| Redis 计数无变化               | Redis 不可用或权限不足       | 检查 `StringRedisTemplate` 依赖，确认 Redis 服务、认证、网络配置         |
+| 401/403                        | JWT 过期/缺失                | 重新登录获取 Token，并确认请求头 `Authorization` 设置正确                |
 
-## 9. 鍚庣画瑙勫垝
+## 9. 后续规划
 
-0. 宸叉柊澧?GitHub Actions 娴佺▼锛坄.github/workflows/ci.yml`锛夛紝鍦?push/PR 鏃惰嚜鍔ㄨ繍琛?backend `./mvnw test` 涓?frontend `npm run build`锛屽悗缁彲鎵╁睍閫氱煡銆佸苟琛岀紦瀛樼瓑閰嶇疆銆?
-1. 涓?`goods-events`銆乣chat-events` 澧炲姞鏇村瀹炵敤娑堣垂鑰咃細鐑害姒溿€佹悳绱㈢储寮曘€佹帹閫佹湇鍔°€佽繍钀ュ璁＄瓑銆?
-2. 浣跨敤 Testcontainers/Embedded Kafka 缂栧啓鍙戝竷-娑堣垂闆嗘垚娴嬭瘯锛屽苟绾冲叆 CI銆?
-3. 寮曞叆 Schema Registry锛岀粺涓€绠＄悊浜嬩欢缁撴瀯涓庣増鏈吋瀹圭瓥鐣ャ€?
-4. 灏?Kafka 鎸囨爣绾冲叆 Grafana锛屽苟璁剧疆 Lag銆佸け璐ョ巼銆丅roker 鍋ュ悍绛夊憡璀︺€?
-5. 瑙勫垝浜嬩欢绾?SLA 涓?Topic 淇濈暀绛栫暐锛屽楂樹环鍊间簨浠惰缃洿闀夸繚鐣欍€佹洿澶氬壇鏈€?
+0. ���� GitHub Actions ����（`.github/workflows/ci.yml`）��push/PR �Զ������ backend `./mvnw test` �� frontend `npm run build`����������������Ҫʱ���ڼ� �Լ�����ƽ����顣
+1. 为 `goods-events`、`chat-events` 增加更多实用消费者：热度榜、搜索索引、推送服务、运营审计等。
+2. 使用 Testcontainers/Embedded Kafka 编写发布-消费集成测试，并纳入 CI。
+3. 引入 Schema Registry，统一管理事件结构与版本兼容策略。
+4. 将 Kafka 指标纳入 Grafana，并设置 Lag、失败率、Broker 健康等告警。
+5. 规划事件级 SLA 与 Topic 保留策略，对高价值事件设置更长保留、更多副本。
 
 ---
 
-濡?Topic銆佷簨浠跺瓧娈点€佹秷璐圭瓥鐣ュ彂鐢熻皟鏁达紝璇风涓€鏃堕棿鏇存柊鏈墜鍐岋紝骞跺悓姝ユ鏌ョ浉鍏虫簮鐮佸紩鐢ㄦ槸鍚︿竴鑷淬€?**
-
-
-
+如 Topic、事件字段、消费策略发生调整，请第一时间更新本手册，并同步检查相关源码引用是否一致。***
+## Related
+- [[docs/java_backend_notes|Java 后端面试速查笔记]]
+- [[docs/docker_compose_deploy_walkthrough|Docker Compose 运维手册]]
+- [[docs/deployment_troubleshooting|部署与排障总结]]
+- [[docs/redis_full_notes|Redis 技术全景与项目落地指南]]

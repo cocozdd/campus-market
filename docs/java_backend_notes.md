@@ -51,3 +51,10 @@
 - 准备一次实际故障或压测复盘记录，展示“发现问题→定位→优化”全链路。
 
 > 建议携带 `mysql_optimize_compare.log`、Redis ID 生成流程图、压测与监控截图，与上述清单组成完整的面试材料。
+
+## Related
+- [[docs/mysql_notes|MySQL 实战落地要点]]
+- [[docs/redis_full_notes|Redis 技术全景]]
+- [[docs/redis_login_session|Redis 登录会话设计说明]]
+- [[docs/kafka_event_reference|Kafka 事件参考手册]]
+- [[docs/flash_sale_feature|秒杀（Flash Sale）功能说明]]

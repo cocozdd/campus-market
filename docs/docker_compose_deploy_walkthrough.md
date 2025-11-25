@@ -27,6 +27,7 @@
   sudo systemctl restart docker
   ```
 - **准备持久化目录与防火墙**
+  
   ```bash
   sudo mkdir -p /srv/campus-market/{mysql-data,redis-data,kafka-data,minio-data,grafana-data}
   sudo chown -R $USER:$USER /srv/campus-market
@@ -185,3 +186,277 @@
 2. **统一发布入口**：将 `docker compose build && docker compose up -d`（或 K8s apply）固化为脚本，服务器升级时执行同一步骤，便于排错和回滚。
 3. **发布前检查表**：新增 Kafka、MinIO、WebSocket 连通性检查项，确保 `bootstrap.servers`、`MINIO_PUBLIC_ENDPOINT`、`VITE_WS_ENDPOINT` 等关键变量都指向可访问地址。
 4. **旧版本并存策略**：服务器上若保留旧部署，先比对 `.env` / compose 覆盖文件再发布，必要时安排维护窗口做滚动重启，并记录镜像版本与回滚方式。
+
+# 微服务Docker化部署常见问题总结（面试准备）
+
+## 📋 问题总览
+
+在将本地Spring Boot项目迁移到Docker环境的过程中，我们遇到了**4大类典型问题**，这些都是微服务容器化部署的常见挑战：
+
+| 问题类型     | 具体问题           | 根本原因             | 解决方案         |
+| :----------- | :----------------- | :------------------- | :--------------- |
+| **网络连接** | Kafka连接被拒绝    | 容器间网络配置错误   | 修正服务发现配置 |
+| **数据库**   | PostgreSQL表不存在 | 数据库初始化顺序问题 | 配置DDL自动创建  |
+| **对象存储** | MinIO连接失败      | 服务名解析错误       | 修正环境变量     |
+| **配置管理** | 环境变量配置冲突   | YAML语法错误         | 规范配置格式     |
+
+## 🔍 详细问题分析与解决方案
+
+### 1. Kafka连接问题
+
+**问题现象**：
+
+
+
+```
+Connection to localhost:15432 refused. Check that the hostname and port are correct
+```
+
+**根本原因**：
+
+- 应用配置中使用`localhost:9092`，但在Docker网络中应使用服务名
+- Kafka容器的`advertised.listeners`配置不正确
+- 容器间网络不通或DNS解析失败
+
+**解决方案**：
+
+
+
+```
+# 修正Kafka配置
+environment:
+  KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,PLAINTEXT_HOST://localhost:9092
+  KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093
+
+# 应用配置修正
+spring:
+  kafka:
+    bootstrap-servers: kafka:9092  # 使用服务名而非localhost
+```
+
+**排查命令**：
+
+
+
+```
+docker exec -it backend-container ping kafka
+docker exec -it kafka-container /opt/kafka/bin/kafka-topics.sh --list
+```
+
+### 2. 数据库表不存在问题
+
+**问题现象**：
+
+
+
+```
+ERROR: relation "users" does not exist Position: 78
+```
+
+**根本原因**：
+
+- 数据库容器先于应用启动，但表结构未初始化
+- Spring Boot的DDL自动创建未启用
+- 缺乏数据库迁移工具（Flyway/Liquibase）
+
+**解决方案**：
+
+
+
+```
+# 应用配置添加DDL自动创建
+spring:
+  jpa:
+    hibernate:
+      ddl-auto: update  # 或create-drop用于开发环境
+    show-sql: true
+  sql:
+    init:
+      mode: always
+```
+
+**预防措施**：
+
+- 使用数据库迁移工具管理表结构版本
+- 在Docker Compose中添加健康检查依赖
+- 确保数据库初始化脚本正确执行
+
+### 3. MinIO连接问题
+
+**问题现象**：
+
+
+
+```
+Failed to connect to localhost:9000 - Connection refused
+```
+
+**根本原因**：
+
+- 应用配置中使用`localhost:9000`而非Docker服务名
+- MinIO容器未正常启动或健康检查失败
+- 网络策略阻止容器间通信
+
+**解决方案**：
+
+
+
+```
+# 修正MinIO连接配置
+environment:
+  MINIO_ENDPOINT: http://minio:9000  # 使用服务名
+  MINIO_ACCESS_KEY: minioadmin
+  MINIO_SECRET_KEY: minioadmin
+```
+
+**排查步骤**：
+
+
+
+```
+# 检查MinIO服务状态
+docker logs minio-container
+# 测试网络连通性
+docker exec backend-container curl http://minio:9000/minio/health/live
+```
+
+### 4. 配置语法和依赖问题
+
+**问题现象**：
+
+
+
+```
+mapping key "KAFKA_LISTENERS" already defined at line 56
+```
+
+**根本原因**：
+
+- YAML配置文件中键名重复
+- 环境变量配置格式错误
+- 依赖服务启动顺序不正确
+
+**解决方案**：
+
+
+
+```
+# 修正重复配置
+kafka:
+  environment:
+    # 删除重复的配置项，保持唯一性
+    KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093
+```
+
+## 💡 面试回答要点
+
+### 问题1：Docker化部署中最常遇到什么问题？
+
+**标准回答**：
+
+"在微服务Docker化部署中，我主要遇到四类典型问题：
+
+1. **服务发现问题**：容器间通信需要使用服务名而非localhost
+2. **数据库初始化顺序**：确保表结构在应用启动前就绪
+3. **配置管理**：环境变量配置错误或YAML语法问题
+4. **健康检查依赖**：服务启动顺序需要合理规划"
+
+### 问题2：如何解决容器间的网络连接问题？
+
+**标准回答**：
+
+"我采用分层排查策略：
+
+1. **基础连通性**：使用`ping`和`nslookup`测试DNS解析
+2. **端口连通性**：使用`telnet`或`nc`测试端口访问
+3. **服务健康检查**：为每个服务配置健康检查端点
+4. **依赖管理**：在docker-compose中使用`depends_on`和健康检查条件"
+
+### 问题3：数据库迁移到Docker环境要注意什么？
+
+**标准回答**：
+
+"关键注意三点：
+
+1. **数据持久化**：使用Docker volumes确保数据不丢失
+2. **初始化顺序**：通过健康检查确保数据库就绪后再启动应用
+3. **版本管理**：使用Flyway/Liquibase管理数据库schema变更
+4. **备份策略**：建立定期备份机制"
+
+## 🛠️ 实战经验总结
+
+### 部署最佳实践
+
+
+
+```
+# 完整的健康检查配置示例
+services:
+  backend:
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+        
+  postgres:
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $POSTGRES_USER"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+```
+
+### 监控和调试技巧
+
+
+
+```
+# 实时查看所有服务日志
+docker-compose logs -f
+
+# 进入容器进行网络诊断
+docker exec -it container-name sh
+
+# 检查容器网络配置
+docker inspect container-name | grep -A 10 "NetworkSettings"
+```
+
+## 📊 问题预防矩阵
+
+| 问题类型 | 预防措施               | 监控指标               | 恢复策略             |
+| :------- | :--------------------- | :--------------------- | :------------------- |
+| 网络连接 | 配置服务发现，健康检查 | 网络延迟，连接成功率   | 重启服务，检查防火墙 |
+| 数据库   | 迁移工具，备份策略     | 连接池使用率，查询耗时 | 数据恢复，schema修复 |
+| 存储服务 | 持久化卷，访问日志     | 存储空间，IO性能       | 容量扩容，数据迁移   |
+| 配置错误 | 配置校验，环境隔离     | 启动成功率，配置版本   | 回滚配置，环境重建   |
+
+## 🎯 面试亮点展示
+
+1. **系统性思维**：从网络、存储、配置多维度分析问题
+2. **实战经验**：提供具体的命令和配置示例
+3. **预防意识**：强调监控、健康检查和自动化
+4. **故障处理**：展示完整的排查和恢复流程
+
+这份总结涵盖了微服务Docker化部署的核心挑战和解决方案，适合在面试中展示您的实际问题解决能力和技术深度。
+
+### **二、 面试官可能深挖的点（考察系统思维）**
+
+1. **“你为什么首先怀疑是配置问题，而不是网络问题？”****答：** 遵循了由简到繁的排查原则。应用日志明确打印出它正在尝试连接`localhost:9092`，这直接表明应用层面的配置未适配Docker环境。因此优先排查配置，而不是直接怀疑底层网络。
+2. **“除了修改配置，还有什么方法可以解决服务发现问题？”****答：** 有三种主流方案：**（本次采用）配置硬编码**：在应用配置中直接写死服务名。**环境变量注入**：通过Docker Compose的`environment`变量覆盖应用配置，更灵活。**使用服务发现工具**：例如Consul、Etcd，配合Spring Cloud Consul，实现动态服务发现，这是更高级的云原生方案。
+3. **“如何防止这类问题在未来再次发生？”****答：** 需要建立**配置规范**和**完善的CI/CD流程**：**配置分离**：严格区分`application-dev.yml`（本地开发，用localhost）和`application-prod.yml`（容器环境，用服务名）。**CI/CD流程**：在Docker构建阶段，通过脚本或工具自动替换配置文件中的关键地址。**健康检查与就绪探针**：在Kubernetes中，使用更强大的就绪探针（Readiness Probe）确保应用只有在所有依赖就绪后才会接收流量。
+4. **“Kafka在容器中部署还需要注意哪些配置？”****答：** 需要特别注意`KAFKA_ADVERTISED_LISTENERS`。它必须配置为**客户端（生产者/消费者）用来连接它的地址**。在容器内网中，客户端是其他容器，所以必须配置为服务名（如`kafka:9092`）；如果外部客户端也要连接，则需要额外配置一个外部映射的地址。
+
+------
+
+### **三、 总结与核心收获**
+
+- **核心教训**：**“Docker化”不仅仅是把应用塞进容器，更重要的是将应用配置适配到容器网络环境。** 永远不要将`localhost`硬编码在面向集群部署的应用配置中。
+- **排查方法论**：遵循清晰的排查路径：**查看日志 -> 定位错误 -> 检查配置 -> 验证网络 -> 调整部署**。
+- **系统思维**：要建立**服务依赖**和**健康状态**的理念。微服务是一个整体，必须考虑服务之间的启动顺序和依赖关系。## Related
+- [[docs/deployment_troubleshooting|部署与排障总结]]
+- [[docs/docker_k8s_plan|Docker & Kubernetes 学习速成与面试手册]]
+- [[docs/interview_ci_cd_notes|面试准备清单（CI/CD 方案）]]
+- [[docs/ai_assisted_dev|AI 辅助开发备忘]]

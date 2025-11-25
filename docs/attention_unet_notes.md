@@ -112,3 +112,7 @@ class DecoderBlockWithAttention(nn.Module):
 4. **思维延展**：对比 AG（局部、轻量）与 Transformer 自注意力（全局、昂贵）的适用场景，形成自己的建模偏好。
 
 掌握 Attention U-Net 不仅能提升医学分割效果，还建立了“在关键通路引入注意力筛选”的思维方式，为后续深入 Vision Transformer、TransUNet 等架构打下基础。
+## Related
+- [[docs/swin_unet_notes|Swin-Unet 学习笔记]]
+- [[docs/vmamba_vss_notes|VSSLayer & VSSBlock 学习笔记]]
+- [[docs/deep_learning_core_notes|深度学习核心概念笔记]]

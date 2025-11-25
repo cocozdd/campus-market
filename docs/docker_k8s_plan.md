@@ -216,3 +216,8 @@ volumes:
 5. **遇到问题写成 Q&A**：积累自己的排查经验，面试时能举例说明。
 
 掌握以上内容，你就能既说明白“为什么这么做”，也能对面试官的追问给出有深度的回答。祝你面试顺利！
+## Related
+- [[docs/docker_compose_deploy_walkthrough|Docker Compose 运维手册]]
+- [[docs/deployment_troubleshooting|部署与排障总结]]
+- [[docs/interview_ci_cd_notes|面试准备清单（CI/CD 方案）]]
+- [[docs/ai_assisted_dev|AI 辅助开发备忘]]

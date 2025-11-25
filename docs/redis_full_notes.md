@@ -125,3 +125,8 @@ if (failures >= 5) {
 5. **自动化验证**：`mvn test` 如何覆盖上述核心场景，以及在 Redis 宕机场景下的降级测试思路。
 
 掌握这五点，再配合前述演示材料，就能满足研究生级 Java 面试中对 Redis 应用与工程实践的深度考察。
+## Related
+- [[docs/java_backend_notes|Java 后端面试速查笔记]]
+- [[docs/redis_login_session|Redis 登录会话设计说明]]
+- [[docs/flash_sale_feature|秒杀（Flash Sale）功能说明]]
+- [[docs/deployment_troubleshooting|部署与排障总结]]

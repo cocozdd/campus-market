@@ -46,3 +46,7 @@
 3. 保留作者意识：所有 PR / 文档都要写清楚何时使用了 AI，以及人工验证方式。
 
 > Checklist：提示词 + 模型输出 → 人工验证（运行/测试/审阅）→ 纳入版本库。如此循环，AI 才能真正提升交付质量。
+## Related
+- [[docs/java_backend_notes|Java 后端面试速查笔记]]
+- [[docs/docker_compose_deploy_walkthrough|Docker Compose 运维手册]]
+- [[docs/interview_ci_cd_notes|面试准备清单（CI/CD 方案）]]

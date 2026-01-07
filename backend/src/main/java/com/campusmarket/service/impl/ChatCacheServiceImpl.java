@@ -1,5 +1,6 @@
 package com.campusmarket.service.impl;
 
+import com.campusmarket.metrics.CacheMetricsService;
 import com.campusmarket.service.ChatCacheService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -23,9 +24,12 @@ public class ChatCacheServiceImpl implements ChatCacheService {
     private static final long TTL_SECONDS = 7 * 24 * 3600L;
 
     private final StringRedisTemplate redisTemplate;
+    private final CacheMetricsService cacheMetricsService;
 
-    public ChatCacheServiceImpl(StringRedisTemplate redisTemplate) {
+    public ChatCacheServiceImpl(StringRedisTemplate redisTemplate,
+                                CacheMetricsService cacheMetricsService) {
         this.redisTemplate = redisTemplate;
+        this.cacheMetricsService = cacheMetricsService;
     }
 
     @Override
@@ -70,8 +74,10 @@ public class ChatCacheServiceImpl implements ChatCacheService {
         try {
             Map<Object, Object> entries = redisTemplate.opsForHash().entries(unreadKey(userId));
             if (CollectionUtils.isEmpty(entries)) {
+                cacheMetricsService.recordChatUnreadMiss();  // Redis中无数据
                 return Collections.emptyMap();
             }
+            cacheMetricsService.recordChatUnreadHit();  // Redis中有数据
             Map<Long, Integer> result = new HashMap<>();
             for (Map.Entry<Object, Object> entry : entries.entrySet()) {
                 Long partnerId = parseLong(entry.getKey());
@@ -83,6 +89,7 @@ public class ChatCacheServiceImpl implements ChatCacheService {
             return result;
         } catch (RuntimeException ex) {
             log.debug("Failed to read unread counters user={}", userId, ex);
+            cacheMetricsService.recordChatUnreadMiss();  // 异常视为未命中
             return Collections.emptyMap();
         }
     }

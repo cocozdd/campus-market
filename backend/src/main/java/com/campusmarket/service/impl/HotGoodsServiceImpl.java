@@ -5,6 +5,7 @@ import com.campusmarket.dto.HotGoodsItemResponse;
 import com.campusmarket.entity.Goods;
 import com.campusmarket.entity.GoodsStatus;
 import com.campusmarket.mapper.GoodsMapper;
+import com.campusmarket.metrics.CacheMetricsService;
 import com.campusmarket.service.GoodsMetricsService;
 import com.campusmarket.service.HotGoodsService;
 import com.campusmarket.service.UserService;
@@ -41,25 +42,30 @@ public class HotGoodsServiceImpl implements HotGoodsService {
     private final UserService userService;
     private final StringRedisTemplate redisTemplate;
     private final ObjectMapper objectMapper;
+    private final CacheMetricsService cacheMetricsService;
 
     public HotGoodsServiceImpl(GoodsMapper goodsMapper,
                                GoodsMetricsService metricsService,
                                UserService userService,
                                StringRedisTemplate redisTemplate,
-                               ObjectMapper objectMapper) {
+                               ObjectMapper objectMapper,
+                               CacheMetricsService cacheMetricsService) {
         this.goodsMapper = goodsMapper;
         this.metricsService = metricsService;
         this.userService = userService;
         this.redisTemplate = redisTemplate;
         this.objectMapper = objectMapper;
+        this.cacheMetricsService = cacheMetricsService;
     }
 
     @Override
     public List<HotGoodsItemResponse> getTopHotGoods(int limit) {
         List<HotGoodsItemResponse> cached = readCache();
         if (!CollectionUtils.isEmpty(cached)) {
+            cacheMetricsService.recordHotGoodsHit();  // 缓存命中
             return cached.stream().limit(limit).collect(Collectors.toList());
         }
+        cacheMetricsService.recordHotGoodsMiss();  // 缓存未命中
 
         List<Goods> goodsList = goodsMapper.selectList(null).stream()
                 .filter(goods -> goods != null

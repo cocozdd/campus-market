@@ -12,6 +12,7 @@ Campus Market is a full-stack campus marketplace application built with Spring B
 - Middleware: Redis 6.2.14, Kafka 3.7, MinIO (S3-compatible storage)
 - Security: JWT authentication, Spring Security
 - Messaging: STOMP/WebSocket, Kafka event streaming
+- DevOps: GitHub Actions CI/CD, AI-powered code review (GPT-4)
 
 ## Architecture
 
@@ -65,6 +66,30 @@ Real-time messaging uses STOMP over WebSocket:
 - Send messages to `/app/chat/private` destination
 - Messages persist in `chat_message` table
 - `ChatMessageService` handles persistence and unread tracking
+
+### AI-Powered Code Review
+Automated code review system using GPT-4 for pull request analysis:
+- Triggers automatically on PR open, sync, or reopen to main/master
+- Analyzes code changes for security vulnerabilities, performance issues, and bugs
+- Posts review comments directly on PR with severity levels (Critical/Suggestion/Good)
+- Implementation: `.github/workflows/ai-code-review.yml` + `scripts/ai-code-review.py`
+
+**Review Categories**:
+- 🔴 **Critical**: Security vulnerabilities (SQL injection, XSS), null pointer risks, resource leaks
+- 🟡 **Suggestion**: Performance optimizations (N+1 queries), code style improvements
+- ✅ **Good Practice**: Well-implemented patterns worth highlighting
+
+**Configuration**:
+- Requires `OPENAI_API_KEY` secret in GitHub repository settings
+- Uses `gpt-4o-mini` model for cost efficiency (~$0.02 per review)
+- Limits diff size to 50KB to avoid token overflow
+- Review results posted as PR comments via GitHub API
+
+**How to Use**:
+1. Create a pull request to main/master branch
+2. AI review triggers automatically within 1-2 minutes
+3. Check PR comments for detailed analysis and suggestions
+4. Address critical issues before merging
 
 ## Common Commands
 

@@ -1,0 +1,57 @@
+name: AI Code Review
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    branches:
+      - main
+      - master
+
+permissions:
+  contents: read
+  pull-requests: write  # 允许发布评论
+
+jobs:
+  ai-review:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # 获取完整历史以便diff
+
+      - name: Get PR diff
+        id: diff
+        run: |
+          # 获取本次PR的代码变更
+          git diff origin/${{ github.base_ref }}...HEAD > pr_diff.txt
+
+          # 限制diff大小（避免token超限）
+          if [ $(wc -c < pr_diff.txt) -gt 50000 ]; then
+            echo "Diff too large, truncating..."
+            head -c 50000 pr_diff.txt > pr_diff_truncated.txt
+            mv pr_diff_truncated.txt pr_diff.txt
+          fi
+
+      - name: Set up Python
+        uses: actions/setup-python@v4
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: |
+          pip install openai requests
+
+      - name: Run AI Code Review
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO_NAME: ${{ github.repository }}
+        run: |
+          python scripts/ai-code-review.py
+
+      - name: Post review summary
+        if: always()
+        run: |
+          echo "AI code review completed. Check PR comments for details."

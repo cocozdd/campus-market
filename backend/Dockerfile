@@ -1,7 +1,7 @@
 ##
 # Build stage: compile Spring Boot application
 ##
-FROM eclipse-temurin:17-jdk-alpine AS build
+FROM eclipse-temurin:17-jdk AS build
 WORKDIR /workspace
 
 COPY mvnw pom.xml ./
@@ -15,7 +15,7 @@ RUN --mount=type=cache,target=/root/.m2 ./mvnw -q -B clean package -DskipTests
 ##
 # Runtime stage: lightweight JRE image
 ##
-FROM eclipse-temurin:17-jre-alpine AS runtime
+FROM eclipse-temurin:17-jre AS runtime
 ENV TZ=Asia/Shanghai \
     JAVA_OPTS="" \
     SPRING_PROFILES_ACTIVE=default

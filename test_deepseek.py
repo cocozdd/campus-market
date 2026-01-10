@@ -18,7 +18,8 @@ def test_deepseek_api():
         return False
     
     # DeepSeek API 配置
-    api_url = "https://api.deepseek.com/v1/chat/completions"
+    api_url = os.getenv("DEEPSEEK_API_URL", "https://api.deepseek.com/v1/chat/completions")
+    fallback_url = os.getenv("DEEPSEEK_API_URL_FALLBACK", "https://api.deepseek.com/chat/completions")
     
     headers = {
         "Authorization": f"Bearer {api_key}",
@@ -40,6 +41,9 @@ def test_deepseek_api():
     try:
         print("🚀 正在测试 DeepSeek API 连接...")
         response = requests.post(api_url, headers=headers, json=payload, timeout=30)
+        if not response.ok and fallback_url:
+            print(f"⚠️ 主地址返回 {response.status_code}，尝试备用地址")
+            response = requests.post(fallback_url, headers=headers, json=payload, timeout=30)
         
         if response.status_code == 200:
             result = response.json()
@@ -49,7 +53,7 @@ def test_deepseek_api():
             return True
         else:
             print(f"❌ API请求失败，状态码: {response.status_code}")
-            print(f"错误信息: {response.text}")
+            print(f"错误信息: {response.text[:1000]}")
             return False
             
     except requests.exceptions.Timeout:

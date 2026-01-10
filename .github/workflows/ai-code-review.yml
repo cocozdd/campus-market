@@ -28,7 +28,11 @@ jobs:
         id: diff
         run: |
           # 获取本次PR的代码变更
-          git diff origin/${{ github.base_ref }}...HEAD > pr_diff.txt
+          CODE_GLOBS=(
+            "*.java" "*.kt" "*.py" "*.js" "*.ts" "*.tsx" "*.vue"
+            "*.go" "*.rs" "*.sql"
+          )
+          git diff origin/${{ github.base_ref }}...HEAD -- "${CODE_GLOBS[@]}" > pr_diff.txt
 
           # 限制diff大小（避免token超限）
           if [ $(wc -c < pr_diff.txt) -gt 50000 ]; then

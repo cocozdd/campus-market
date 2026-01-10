@@ -36,7 +36,7 @@
 ## 实现方式（可面试描述）
 
 1. PR 提交触发 `ai-code-review` workflow
-2. `git diff` 提取变更内容，并限制 diff 大小（默认 50KB）
+2. `git diff` 仅提取代码文件变更（如 `.java/.ts/.vue`），并限制 diff 大小（默认 50KB）
 3. 调用 LLM API（默认 `gpt-4o-mini`），提示词覆盖安全/性能/Bug/规范
 4. 结果通过 GitHub API 以 PR 评论发布
 5. 若 API 不可用或密钥缺失，流程自动跳过且不阻断 CI

@@ -6,6 +6,7 @@ public class TestVulnerabilities {
     
     // 1. 安全漏洞：硬编码密码
     private static final String PASSWORD = "admin123"; // 安全问题：硬编码密码
+    private static final String API_KEY = "sk-test-123"; // 安全问题：硬编码密钥
     
     // 2. 性能问题：N+1 查询模拟
     public void simulateNPlusOneProblem() {
@@ -67,6 +68,12 @@ public class TestVulnerabilities {
     public String buildSqlQuery(String userInput) {
         // 直接拼接用户输入到SQL查询中 - SQL注入风险
         return "SELECT * FROM users WHERE name = '" + userInput + "'";
+    }
+
+    // 6.1 SQL注入风险（动态表名）
+    public String buildUnsafeQuery(String table, String userInput) {
+        // 直接拼接表名和用户输入 - SQL注入风险
+        return "SELECT * FROM " + table + " WHERE name = '" + userInput + "'";
     }
     
     // 7. 异常处理不当

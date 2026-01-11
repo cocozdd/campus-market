@@ -1,0 +1,90 @@
+name: AI Code Review
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    branches:
+      - main
+      - master
+
+permissions:
+  contents: read
+  pull-requests: write  # 允许发布评论
+
+jobs:
+  ai-review:
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # 获取完整历史以便diff
+
+      - name: Fetch base branch
+        run: git fetch origin ${{ github.base_ref }} --depth=1
+
+      - name: Get PR diff
+        id: diff
+        run: |
+          # 获取本次PR的代码变更
+          CODE_GLOBS=(
+            "*.java" "*.kt" "*.py" "*.js" "*.ts" "*.tsx" "*.vue"
+            "*.go" "*.rs" "*.sql"
+          )
+          git diff origin/${{ github.base_ref }}...HEAD -- "${CODE_GLOBS[@]}" > pr_diff.txt
+
+          # 限制diff大小（避免token超限）
+          if [ $(wc -c < pr_diff.txt) -gt 50000 ]; then
+            echo "Diff too large, truncating..."
+            head -c 50000 pr_diff.txt > pr_diff_truncated.txt
+            mv pr_diff_truncated.txt pr_diff.txt
+          fi
+
+      - name: Check AI API key availability
+        run: |
+          if [[ -z "${{ secrets.OPENAI_API_KEY }}" && -z "${{ secrets.ZHIPU_API_KEY }}" && -z "${{ secrets.DEEPSEEK_API_KEY }}" ]]; then
+            echo "No AI API key set. Skipping AI review."
+            echo "SKIP_AI_REVIEW=true" >> $GITHUB_ENV
+          else
+            echo "AI API key found. Proceeding with AI review."
+            echo "SKIP_AI_REVIEW=false" >> $GITHUB_ENV
+          fi
+
+      - name: Skip AI Review if no API key
+        if: env.SKIP_AI_REVIEW == 'true'
+        run: |
+          echo "Skipping AI code review due to missing API keys."
+          echo "Please set OPENAI_API_KEY, ZHIPU_API_KEY, or DEEPSEEK_API_KEY in repository secrets."
+
+      - name: Set up Python
+        if: env.SKIP_AI_REVIEW != 'true'
+        uses: actions/setup-python@v4
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        if: env.SKIP_AI_REVIEW != 'true'
+        run: |
+          pip install openai requests
+
+      - name: Run AI Code Review
+        if: env.SKIP_AI_REVIEW != 'true'
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          ZHIPU_API_KEY: ${{ secrets.ZHIPU_API_KEY }}
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          AI_PROVIDER: ${{ vars.AI_PROVIDER }}
+          ZHIPU_MODEL: ${{ vars.ZHIPU_MODEL }}
+          AI_REVIEW_MODEL: ${{ vars.AI_REVIEW_MODEL }}
+          DEEPSEEK_MODEL: ${{ vars.DEEPSEEK_MODEL }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO_NAME: ${{ github.repository }}
+        run: |
+          python scripts/ai-code-review.py
+
+      - name: Post review summary
+        if: always()
+        run: |
+          echo "AI code review completed. Check PR comments for details."

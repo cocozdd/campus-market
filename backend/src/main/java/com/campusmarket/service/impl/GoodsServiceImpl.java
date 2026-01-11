@@ -8,6 +8,7 @@ import com.campusmarket.entity.Goods;
 import com.campusmarket.entity.GoodsStatus;
 import com.campusmarket.mapper.GoodsMapper;
 import com.campusmarket.messaging.GoodsEventPublisher;
+import com.campusmarket.metrics.CacheMetricsService;
 import com.campusmarket.service.CartService;
 import com.campusmarket.service.GoodsCacheService;
 import com.campusmarket.service.GoodsMetricsService;
@@ -53,6 +54,7 @@ public class GoodsServiceImpl implements GoodsService {
     private final RedisTemplate<String, Object> redisTemplate;
     private final ObjectMapper objectMapper;
     private final GoodsEventPublisher goodsEventPublisher;
+    private final CacheMetricsService cacheMetricsService;
 
     public GoodsServiceImpl(GoodsMapper goodsMapper,
                             UserService userService,
@@ -62,7 +64,8 @@ public class GoodsServiceImpl implements GoodsService {
                             GoodsCacheService goodsCacheService,
                             RedisTemplate<String, Object> redisTemplate,
                             ObjectMapper objectMapper,
-                            GoodsEventPublisher goodsEventPublisher) {
+                            GoodsEventPublisher goodsEventPublisher,
+                            CacheMetricsService cacheMetricsService) {
         this.goodsMapper = goodsMapper;
         this.userService = userService;
         this.cartService = cartService;
@@ -72,6 +75,7 @@ public class GoodsServiceImpl implements GoodsService {
         this.redisTemplate = redisTemplate;
         this.objectMapper = objectMapper;
         this.goodsEventPublisher = goodsEventPublisher;
+        this.cacheMetricsService = cacheMetricsService;
     }
 
     @PostConstruct
@@ -130,8 +134,10 @@ public class GoodsServiceImpl implements GoodsService {
         String cacheKey = buildListCacheKey(request);
         List<GoodsResponse> cached = getCachedGoodsList(cacheKey);
         if (cached != null) {
+            cacheMetricsService.recordGoodsListHit();  // 缓存命中
             return cached;
         }
+        cacheMetricsService.recordGoodsListMiss();  // 缓存未命中
 
         LambdaQueryWrapper<Goods> wrapper = new LambdaQueryWrapper<>();
         wrapper.eq(Goods::getSold, false);
@@ -166,9 +172,11 @@ public class GoodsServiceImpl implements GoodsService {
     public GoodsResponse getGoods(Long id, Long viewerId, boolean adminView) {
         GoodsResponse cached = getCachedGoodsDetail(id);
         if (cached != null) {
+            cacheMetricsService.recordGoodsDetailHit();  // 缓存命中
             validateAccess(cached, viewerId, adminView);
             return cached;
         }
+        cacheMetricsService.recordGoodsDetailMiss();  // 缓存未命中
 
         Goods goods = getGoodsEntity(id);
         if (Boolean.TRUE.equals(goods.getDeleted())) {

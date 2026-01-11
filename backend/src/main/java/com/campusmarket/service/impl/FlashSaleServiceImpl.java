@@ -7,6 +7,7 @@ import com.campusmarket.entity.FlashSaleItem;
 import com.campusmarket.entity.FlashSaleOrder;
 import com.campusmarket.mapper.FlashSaleItemMapper;
 import com.campusmarket.mapper.FlashSaleOrderMapper;
+import com.campusmarket.metrics.FlashSaleMetricsService;
 import com.campusmarket.service.FlashSaleService;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -36,15 +37,18 @@ public class FlashSaleServiceImpl implements FlashSaleService {
     private final FlashSaleOrderMapper flashSaleOrderMapper;
     private final StringRedisTemplate redisTemplate;
     private final ObjectMapper objectMapper;
+    private final FlashSaleMetricsService metricsService;
 
     public FlashSaleServiceImpl(FlashSaleItemMapper flashSaleItemMapper,
                                 FlashSaleOrderMapper flashSaleOrderMapper,
                                 StringRedisTemplate redisTemplate,
-                                ObjectMapper objectMapper) {
+                                ObjectMapper objectMapper,
+                                FlashSaleMetricsService metricsService) {
         this.flashSaleItemMapper = flashSaleItemMapper;
         this.flashSaleOrderMapper = flashSaleOrderMapper;
         this.redisTemplate = redisTemplate;
         this.objectMapper = objectMapper;
+        this.metricsService = metricsService;
     }
 
     @Override
@@ -91,16 +95,26 @@ public class FlashSaleServiceImpl implements FlashSaleService {
     @Transactional
     public Long attemptPurchase(Long userId, Long flashSaleItemId) {
         if (userId == null || flashSaleItemId == null) {
+            // 埋点1：参数校验失败
+            metricsService.recordFailure("invalid_params");
             throw new IllegalArgumentException("用户ID与秒杀活动ID不能为空");
         }
         FlashSaleItem item = findFlashSaleItem(flashSaleItemId)
-                .orElseThrow(() -> new IllegalArgumentException("秒杀活动不存在"));
+                .orElseThrow(() -> {
+                    // 埋点2：活动不存在
+                    metricsService.recordFailure("not_found");
+                    return new IllegalArgumentException("秒杀活动不存在");
+                });
 
         LocalDateTime now = LocalDateTime.now();
         if (now.isBefore(item.getStartTime())) {
+            // 埋点3：秒杀未开始
+            metricsService.recordFailure("not_started");
             throw new IllegalStateException("秒杀尚未开始");
         }
         if (now.isAfter(item.getEndTime())) {
+            // 埋点4：秒杀已结束
+            metricsService.recordFailure("ended");
             throw new IllegalStateException("秒杀已结束");
         }
 
@@ -115,6 +129,8 @@ public class FlashSaleServiceImpl implements FlashSaleService {
             throw new IllegalStateException("系统繁忙，请稍后再试");
         }
         if (!lockSuccess) {
+            // 埋点5：重复抢购（Day 2数据显示：501次，占99.6%的失败）
+            metricsService.recordFailure("duplicate");
             throw new IllegalStateException("已经抢购成功，请勿重复请求");
         }
 
@@ -127,6 +143,8 @@ public class FlashSaleServiceImpl implements FlashSaleService {
         if (stockLeft < 0) {
             redisTemplate.opsForValue().increment(stockKey);
             redisTemplate.delete(userKey);
+            // 埋点6：库存售罄
+            metricsService.recordFailure("sold_out");
             throw new IllegalStateException("秒杀已售罄");
         }
 
@@ -137,6 +155,9 @@ public class FlashSaleServiceImpl implements FlashSaleService {
         order.setCreatedAt(LocalDateTime.now());
         order.setUpdatedAt(LocalDateTime.now());
         flashSaleOrderMapper.insert(order);
+
+        // 埋点7：抢购成功
+        metricsService.recordSuccess();
 
         return order.getId();
     }

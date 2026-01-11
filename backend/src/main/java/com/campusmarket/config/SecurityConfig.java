@@ -40,7 +40,9 @@ public class SecurityConfig {
                 .authorizeRequests()
                 .antMatchers("/api/auth/login", "/api/auth/register").permitAll()
                 .antMatchers(HttpMethod.GET, "/api/flash-sale/items").permitAll()
-                .antMatchers("/actuator/prometheus").permitAll()
+                .antMatchers(HttpMethod.GET, "/api/goods", "/api/goods/**").permitAll()
+                .antMatchers("/actuator/**").permitAll()
+                .antMatchers("/api/metrics/**").permitAll()
                 .antMatchers("/ws/**").permitAll()
                 .antMatchers("/api/admin/**").hasRole("ADMIN")
                 .anyRequest().authenticated();

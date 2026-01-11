@@ -32,7 +32,13 @@ jobs:
             "*.java" "*.kt" "*.py" "*.js" "*.ts" "*.tsx" "*.vue"
             "*.go" "*.rs" "*.sql"
           )
-          git diff origin/${{ github.base_ref }}...HEAD -- "${CODE_GLOBS[@]}" > pr_diff.txt
+          BASE_SHA="${{ github.event.pull_request.base.sha }}"
+          HEAD_SHA="${{ github.event.pull_request.head.sha }}"
+          git fetch origin "${BASE_SHA}" "${HEAD_SHA}" --depth=1
+          if ! git diff "${BASE_SHA}" "${HEAD_SHA}" -- "${CODE_GLOBS[@]}" > pr_diff.txt; then
+            echo "Fallback to diff against base ref"
+            git diff "origin/${{ github.base_ref }}" "origin/${{ github.head_ref }}" -- "${CODE_GLOBS[@]}" > pr_diff.txt
+          fi
 
           # 限制diff大小（避免token超限）
           if [ $(wc -c < pr_diff.txt) -gt 50000 ]; then

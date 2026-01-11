@@ -87,7 +87,7 @@ jobs:
           SPRING_REDIS_HOST: localhost
           SPRING_REDIS_PORT: 6379
           SPRING_KAFKA_BOOTSTRAP_SERVERS: localhost:9092
-          JWT_SECRET: ci-secret-key
+          JWT_SECRET: ci-secret-key-please-use-a-very-long-random-string-32bytes-min
           MINIO_ENDPOINT: http://localhost:9000
           MINIO_ACCESS_KEY: minioadmin
           MINIO_SECRET_KEY: minioadmin
